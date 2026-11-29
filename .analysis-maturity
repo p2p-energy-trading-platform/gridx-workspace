@@ -19,3 +19,4 @@ auth-service=near-complete
 dewa-mock-app=near-complete
 billing-wallet-service=near-complete
 notification-service=skeleton
+order-service=skeleton
