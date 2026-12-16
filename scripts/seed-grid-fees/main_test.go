@@ -2,6 +2,8 @@ package main
 
 import (
 	"math"
+	"os"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -13,12 +15,14 @@ func TestBuildDesiredRules(t *testing.T) {
 	gridIDs := map[string]struct{}{
 		"grid01": {},
 		"grid02": {},
+		"grid03": {},
 	}
 
-	cfg := feeConfig{}
-	cfg.DevelopmentTariff.GridFeePerKwh = 100
-	cfg.AllowedPairs = []routeConfig{
-		{SellerGridID: "grid01", BuyerGridID: "grid02"},
+	cfg := feeConfig{
+		AllowedPairs: []routeConfig{
+			{SellerGridID: "grid01", BuyerGridID: "grid02", GridFeePerKwh: 100},
+			{SellerGridID: "grid02", BuyerGridID: "grid01", GridFeePerKwh: 150},
+		},
 	}
 
 	got, err := buildDesiredRules(gridIDs, cfg)
@@ -26,12 +30,23 @@ func TestBuildDesiredRules(t *testing.T) {
 		t.Fatalf("buildDesiredRules() error = %v", err)
 	}
 
-	rule, ok := got["grid01:grid02"]
-	if !ok {
-		t.Fatal("expected grid01:grid02 rule")
+	tests := []struct {
+		key string
+		fee int64
+	}{
+		{key: "grid01:grid02", fee: 100},
+		{key: "grid02:grid01", fee: 150},
 	}
-	if !rule.allowed || rule.fee != 100 || rule.version != 0 {
-		t.Fatalf("unexpected desired rule: %+v", rule)
+
+	for _, tt := range tests {
+		rule, ok := got[tt.key]
+		if !ok {
+			t.Errorf("expected %s rule", tt.key)
+			continue
+		}
+		if !rule.allowed || rule.fee != tt.fee || rule.version != 0 {
+			t.Errorf("unexpected %s rule: %+v", tt.key, rule)
+		}
 	}
 }
 
@@ -44,57 +59,47 @@ func TestBuildDesiredRulesRejectsInvalidPairs(t *testing.T) {
 	tests := []struct {
 		name  string
 		pairs []routeConfig
-		fee   int64
 	}{
 		{
 			name:  "empty routes",
 			pairs: nil,
-			fee:   100,
 		},
 		{
 			name: "unknown seller",
 			pairs: []routeConfig{
-				{SellerGridID: "unknown", BuyerGridID: "grid02"},
+				{SellerGridID: "unknown", BuyerGridID: "grid02", GridFeePerKwh: 100},
 			},
-			fee: 100,
 		},
 		{
 			name: "unknown buyer",
 			pairs: []routeConfig{
-				{SellerGridID: "grid01", BuyerGridID: "unknown"},
+				{SellerGridID: "grid01", BuyerGridID: "unknown", GridFeePerKwh: 100},
 			},
-			fee: 100,
 		},
 		{
 			name: "self route",
 			pairs: []routeConfig{
-				{SellerGridID: "grid01", BuyerGridID: "grid01"},
+				{SellerGridID: "grid01", BuyerGridID: "grid01", GridFeePerKwh: 100},
 			},
-			fee: 100,
 		},
 		{
 			name: "duplicate route",
 			pairs: []routeConfig{
-				{SellerGridID: "grid01", BuyerGridID: "grid02"},
-				{SellerGridID: "grid01", BuyerGridID: "grid02"},
+				{SellerGridID: "grid01", BuyerGridID: "grid02", GridFeePerKwh: 100},
+				{SellerGridID: "grid01", BuyerGridID: "grid02", GridFeePerKwh: 150},
 			},
-			fee: 100,
 		},
 		{
-			name: "negative tariff",
+			name: "negative route fee",
 			pairs: []routeConfig{
-				{SellerGridID: "grid01", BuyerGridID: "grid02"},
+				{SellerGridID: "grid01", BuyerGridID: "grid02", GridFeePerKwh: -1},
 			},
-			fee: -1,
 		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cfg := feeConfig{}
-			cfg.DevelopmentTariff.GridFeePerKwh = tt.fee
-			cfg.AllowedPairs = tt.pairs
-
+			cfg := feeConfig{AllowedPairs: tt.pairs}
 			if _, err := buildDesiredRules(gridIDs, cfg); err == nil {
 				t.Fatal("expected an error")
 			}
@@ -239,5 +244,45 @@ func TestBuildRecordsRejectsVersionOverflow(t *testing.T) {
 
 	if _, err := buildRecords(desired, existing, "grid.transfer", time.Now()); err == nil {
 		t.Fatal("expected version overflow error")
+	}
+}
+
+func TestKafkaBrokerFromEnvFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".env")
+	contents := "# Kafka settings\nOTHER_SETTING=ignored\nexport KAFKA_PORT=19092\n"
+	if err := os.WriteFile(path, []byte(contents), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := kafkaBrokerFromEnvFile(path)
+	if err != nil {
+		t.Fatalf("kafkaBrokerFromEnvFile() error = %v", err)
+	}
+	if got != "localhost:19092" {
+		t.Fatalf("broker = %q, want localhost:19092", got)
+	}
+}
+
+func TestKafkaBrokerFromEnvFileRejectsInvalidPort(t *testing.T) {
+	tests := []struct {
+		name string
+		env  string
+	}{
+		{name: "missing port", env: "OTHER_SETTING=value\n"},
+		{name: "non-numeric port", env: "KAFKA_PORT=abc\n"},
+		{name: "zero port", env: "KAFKA_PORT=0\n"},
+		{name: "port too large", env: "KAFKA_PORT=65536\n"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), ".env")
+			if err := os.WriteFile(path, []byte(tt.env), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := kafkaBrokerFromEnvFile(path); err == nil {
+				t.Fatal("expected an error")
+			}
+		})
 	}
 }

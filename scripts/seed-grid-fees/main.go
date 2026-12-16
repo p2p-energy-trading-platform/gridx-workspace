@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -25,6 +26,7 @@ const (
 	defaultBroker    = "localhost:9092"
 	defaultGridFile  = "../../iot-simulation/config/grids.yaml"
 	defaultFeeConfig = "config.yaml"
+	infraEnvFile     = "../../gridx-infra/.env"
 )
 
 type gridsFile struct {
@@ -34,16 +36,13 @@ type gridsFile struct {
 }
 
 type feeConfig struct {
-	DevelopmentTariff struct {
-		GridFeePerKwh int64 `yaml:"grid_fee_per_kwh"`
-	} `yaml:"development_tariff"`
-
 	AllowedPairs []routeConfig `yaml:"allowed_pairs"`
 }
 
 type routeConfig struct {
-	SellerGridID string `yaml:"seller_grid_id"`
-	BuyerGridID  string `yaml:"buyer_grid_id"`
+	SellerGridID  string `yaml:"seller_grid_id"`
+	BuyerGridID   string `yaml:"buyer_grid_id"`
+	GridFeePerKwh int64  `yaml:"grid_fee_per_kwh"`
 }
 
 type ruleState struct {
@@ -53,8 +52,13 @@ type ruleState struct {
 }
 
 func main() {
+	brokerDefault, err := kafkaBrokerFromEnvFile(infraEnvFile)
+	if err != nil {
+		log.Fatal(err)
+	}
+
 	var (
-		brokers  = flag.String("brokers", envOr("KAFKA_BROKERS", defaultBroker), "Comma-separated Kafka broker addresses")
+		brokers  = flag.String("brokers", envOr("KAFKA_BROKERS", brokerDefault), "Comma-separated Kafka broker addresses")
 		topic    = flag.String("topic", envOr("KAFKA_GRID_TRANSFER_TOPIC", defaultTopic), "Grid transfer rules topic")
 		gridPath = flag.String("grids", defaultGridFile, "Path to iot-simulation/config/grids.yaml")
 		cfgPath  = flag.String("config", defaultFeeConfig, "Path to the development tariff and allowed-pairs configuration")
@@ -177,11 +181,6 @@ func loadFeeConfig(path string) (feeConfig, error) {
 }
 
 func buildDesiredRules(gridIDs map[string]struct{}, cfg feeConfig) (map[string]ruleState, error) {
-	fee := cfg.DevelopmentTariff.GridFeePerKwh
-	if fee < 0 {
-		return nil, errors.New("development grid_fee_per_kwh cannot be negative")
-	}
-
 	if len(cfg.AllowedPairs) == 0 {
 		return nil, errors.New("fee configuration contains no allowed_pairs")
 	}
@@ -190,6 +189,11 @@ func buildDesiredRules(gridIDs map[string]struct{}, cfg feeConfig) (map[string]r
 	for _, pair := range cfg.AllowedPairs {
 		seller := strings.TrimSpace(pair.SellerGridID)
 		buyer := strings.TrimSpace(pair.BuyerGridID)
+		fee := pair.GridFeePerKwh
+
+		if fee < 0 {
+			return nil, fmt.Errorf("grid fee for allowed pair %q -> %q cannot be negative", seller, buyer)
+		}
 
 		if seller == "" || buyer == "" {
 			return nil, errors.New("allowed pair contains an empty grid ID")
@@ -506,6 +510,41 @@ func splitCSV(value string) []string {
 		}
 	}
 	return result
+}
+
+func kafkaBrokerFromEnvFile(path string) (string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("read Kafka settings from %q: %w", path, err)
+	}
+
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		line = strings.TrimSpace(strings.TrimPrefix(line, "export "))
+		key, value, ok := strings.Cut(line, "=")
+		if !ok || strings.TrimSpace(key) != "KAFKA_PORT" {
+			continue
+		}
+
+		value = strings.TrimSpace(value)
+		if len(value) >= 2 && ((value[0] == '"' && value[len(value)-1] == '"') ||
+			(value[0] == '\'' && value[len(value)-1] == '\'')) {
+			value = value[1 : len(value)-1]
+		} else if comment := strings.Index(value, "#"); comment >= 0 {
+			value = strings.TrimSpace(value[:comment])
+		}
+
+		port, err := strconv.Atoi(value)
+		if err != nil || port < 1 || port > 65535 {
+			return "", fmt.Errorf("invalid KAFKA_PORT in %q", path)
+		}
+		return fmt.Sprintf("localhost:%d", port), nil
+	}
+
+	return "", fmt.Errorf("KAFKA_PORT not found in %q", path)
 }
 
 func envOr(name, fallback string) string {
