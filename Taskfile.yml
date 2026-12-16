@@ -115,3 +115,7 @@ tasks:
     desc: "Read grid.yaml and populate iot_data.grids table for iot-ingestion-dispatch"
     cmds:
       - python3 scripts/seed_grids.py
+  seed-grid-fees:
+    desc: "Seed versioned grid transfer rules into Kafka"
+    cmds:
+      - cd scripts/seed-grid-fees && go run .

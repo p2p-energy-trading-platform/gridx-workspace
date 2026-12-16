@@ -1,0 +1,30 @@
+# Development configuration for grid transfer rules.
+# Each directed grid pair has its own grid fee per kWh.
+# The fee is an integer value; its unit must follow the
+# project's agreed tariff convention.
+
+# Each direction is an independent transfer rule.
+allowed_pairs:
+  - seller_grid_id: grid01
+    buyer_grid_id: grid02
+    grid_fee_per_kwh: 100
+
+  - seller_grid_id: grid02
+    buyer_grid_id: grid01
+    grid_fee_per_kwh: 100
+
+  - seller_grid_id: grid01
+    buyer_grid_id: grid03
+    grid_fee_per_kwh: 100
+
+  - seller_grid_id: grid03
+    buyer_grid_id: grid01
+    grid_fee_per_kwh: 100
+
+  - seller_grid_id: grid02
+    buyer_grid_id: grid03
+    grid_fee_per_kwh: 100
+
+  - seller_grid_id: grid03
+    buyer_grid_id: grid02
+    grid_fee_per_kwh: 100
