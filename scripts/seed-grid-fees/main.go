@@ -59,7 +59,7 @@ func main() {
 
 	var (
 		brokers  = flag.String("brokers", envOr("KAFKA_BROKERS", brokerDefault), "Comma-separated Kafka broker addresses")
-		topic    = flag.String("topic", envOr("KAFKA_GRID_TRANSFER_TOPIC", defaultTopic), "Grid transfer rules topic")
+		topic    = flag.String("topic", defaultTopic, "Grid transfer rules topic")
 		gridPath = flag.String("grids", defaultGridFile, "Path to iot-simulation/config/grids.yaml")
 		cfgPath  = flag.String("config", defaultFeeConfig, "Path to the development tariff and allowed-pairs configuration")
 	)
