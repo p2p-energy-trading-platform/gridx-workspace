@@ -15,6 +15,7 @@
 /billing-wallet-service/
 /notification-service/
 /order-service/
+/user-simulation/
 
 # Ignore local environment overrides
 .env

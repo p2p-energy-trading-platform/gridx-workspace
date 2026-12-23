@@ -19,6 +19,7 @@ vars:
     - billing-wallet-service
     - notification-service
     - order-service
+    - user-simulation
 
 tasks:
   default:
