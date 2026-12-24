@@ -20,6 +20,7 @@ vars:
     - notification-service
     - order-service
     - user-simulation
+    - market-ticker
 
 tasks:
   default:

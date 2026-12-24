@@ -9,3 +9,4 @@ include:
   - path: ./billing-wallet-service/docker-compose.yml
   - path: ./notification-service/docker-compose.yml
   - path: ./order-service/docker-compose.yml
+  - path: ./market-ticker/docker-compose.yml
