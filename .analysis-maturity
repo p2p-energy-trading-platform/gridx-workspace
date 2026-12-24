@@ -21,3 +21,4 @@ billing-wallet-service=near-complete
 notification-service=skeleton
 order-service=skeleton
 user-simulation=early
+market-ticker=skeleton

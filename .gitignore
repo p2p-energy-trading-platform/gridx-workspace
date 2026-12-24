@@ -16,6 +16,7 @@
 /notification-service/
 /order-service/
 /user-simulation/
+/market-ticker/
 
 # Ignore local environment overrides
 .env
